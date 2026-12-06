@@ -59,6 +59,7 @@ export function HeroBooking() {
   const [panel, setPanel] = useState<Panel>(null);
   const [h24, setH24] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const desktop = useIsDesktop();
   const rootRef = useRef<HTMLFormElement>(null);
 
   // Close the popover on outside click or Escape.
@@ -199,11 +200,11 @@ export function HeroBooking() {
             </span>
             <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200", panel === "travelers" && "rotate-180")} aria-hidden />
           </button>
-          <AnimatePresence>
+          <Layer inline={desktop}>
             {panel === "travelers" && (
-              <TravelersPopover key="travelers" luggage={isTransfer} passengers={passengers} setPassengers={(n) => { setPassengers(n); setExtraBags((b) => Math.min(b, MAX_CHECKED - n)); }} extraBags={extraBags} setExtraBags={setExtraBags} />
+              <TravelersPopover key="travelers" onClose={() => setPanel(null)} luggage={isTransfer} passengers={passengers} setPassengers={(n) => { setPassengers(n); setExtraBags((b) => Math.min(b, MAX_CHECKED - n)); }} extraBags={extraBags} setExtraBags={setExtraBags} />
             )}
-          </AnimatePresence>
+          </Layer>
         </motion.div>
 
         {/* Primary action: the only gold element in the widget */}
@@ -218,7 +219,7 @@ export function HeroBooking() {
           <ArrowRight className="size-5 transition-transform duration-200 group-hover:translate-x-1" aria-hidden />
         </motion.button>
 
-        <AnimatePresence>
+        <Layer inline={desktop}>
           {panel && panel !== "travelers" && (
             <DatePopover
               key="popover"
@@ -233,7 +234,7 @@ export function HeroBooking() {
               setH24={setH24}
             />
           )}
-        </AnimatePresence>
+        </Layer>
       </motion.div>
 
       <AnimatePresence>
@@ -255,6 +256,24 @@ export function HeroBooking() {
 }
 
 /* ---------------------------------------------------------------- pieces */
+
+/**
+ * Presence boundary for popovers. Below 1024px the layer is portaled to <body> (modals must escape the
+ * bar's transformed ancestors); AnimatePresence lives inside the portal so exit animations complete.
+ */
+function Layer({ inline, children }: { inline: boolean; children: ReactNode }) {
+  const presence = <AnimatePresence>{children}</AnimatePresence>;
+  return inline ? presence : createPortal(presence, document.body);
+}
+
+/** Popovers anchor to the bar on desktop and become centered modals below 1024px. */
+function useIsDesktop() {
+  return useSyncExternalStore(
+    (cb) => { const m = matchMedia("(min-width: 1024px)"); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+    () => matchMedia("(min-width: 1024px)").matches,
+    () => true,
+  );
+}
 
 function ServiceTabs({ value, onChange }: { value: Service; onChange: (s: Service) => void }) {
   const id = useId();
@@ -325,9 +344,10 @@ function Stepper({ label, disabled, onClick, children }: { label: string; disabl
 /** Number rolls in the direction it changed. */
 function Counter({ value }: { value: number }) {
   const reduce = useReducedMotion();
-  const prev = useRef(value);
-  const dir = value >= prev.current ? 1 : -1;
-  useEffect(() => { prev.current = value; }, [value]);
+  // Remember the previous value in state (not a ref) so the roll direction is render-safe.
+  const [shown, setShown] = useState({ value, dir: 1 as 1 | -1 });
+  if (shown.value !== value) setShown({ value, dir: value > shown.value ? 1 : -1 });
+  const dir = value === shown.value ? shown.dir : value > shown.value ? 1 : -1;
   return (
     <span className="relative inline-grid h-6 w-6 place-items-center overflow-hidden text-[15px] font-semibold tabular-nums" aria-live="polite">
       <AnimatePresence initial={false} custom={dir} mode="popLayout">
@@ -361,10 +381,11 @@ function CountRow({ title, hint, value, min, max, onChange, noun }: { title: str
   );
 }
 
-function TravelersPopover({ luggage, passengers, setPassengers, extraBags, setExtraBags }: { luggage: boolean; passengers: number; setPassengers: (n: number) => void; extraBags: number; setExtraBags: (n: number) => void }) {
+function TravelersPopover({ onClose, luggage, passengers, setPassengers, extraBags, setExtraBags }: { onClose: () => void; luggage: boolean; passengers: number; setPassengers: (n: number) => void; extraBags: number; setExtraBags: (n: number) => void }) {
   const reduce = useReducedMotion();
   const checked = passengers + extraBags;
-  return (
+  const desktop = useIsDesktop();
+  const dialog = (
     <motion.div
       data-hb-popover
       role="dialog"
@@ -372,8 +393,14 @@ function TravelersPopover({ luggage, passengers, setPassengers, extraBags, setEx
       initial={reduce ? false : { opacity: 0, y: 8, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: T.standard, ease: EASE } }}
       exit={{ opacity: 0, y: 6, scale: 0.985, transition: { duration: T.quick, ease: EASE_EXIT } }}
-      style={{ transformOrigin: "bottom right" }}
-      className="absolute right-0 bottom-[calc(100%+12px)] z-40 grid w-[min(360px,calc(100vw-40px))] gap-5 rounded-[24px] bg-surface p-5 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 max-lg:top-[calc(100%+8px)] max-lg:bottom-auto max-md:left-0 max-md:right-auto"
+      aria-modal={desktop ? undefined : true}
+      style={{ transformOrigin: desktop ? "bottom right" : "center" }}
+      className={cn(
+        "grid gap-5 rounded-[24px] bg-surface p-5 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10",
+        desktop
+          ? "absolute right-0 bottom-[calc(100%+12px)] z-40 w-[360px]"
+          : "fixed top-1/2 left-1/2 z-[61] max-h-[calc(100dvh-24px)] w-[min(400px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain",
+      )}
     >
       <CountRow title="Passengers" hint="Adults and children" noun="passenger" value={passengers} min={1} max={MAX_PASSENGERS} onChange={setPassengers} />
       {luggage && (
@@ -387,7 +414,26 @@ function TravelersPopover({ luggage, passengers, setPassengers, extraBags, setEx
           </div>
         </>
       )}
-    </motion.div>
+      {!desktop && (
+        <button type="button" onClick={onClose} className="mt-1 min-h-[52px] rounded-[16px] bg-accent text-[16px] font-semibold text-accent-foreground transition-colors hover:bg-accent-strong active:scale-[0.98]">
+          Done
+        </button>
+      )}
+    </motion.div>  );
+  if (desktop) return dialog;
+  return (
+    <>
+      <motion.div
+        aria-hidden
+        data-hb-popover
+        onClick={onClose}
+        initial={reduce ? false : { opacity: 0 }}
+        animate={{ opacity: 1, transition: { duration: T.standard, ease: EASE } }}
+        exit={{ opacity: 0, transition: { duration: T.quick, ease: EASE_EXIT } }}
+        className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm"
+      />
+      {dialog}
+    </>
   );
 }
 
@@ -404,11 +450,7 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
   const [navDir, setNavDir] = useState(1);
   const timeFor = panel === "time-return" ? "return" : panel === "time-pickup" ? "pickup" : null;
 
-  const desktop = useSyncExternalStore(
-    (cb) => { const m = matchMedia("(min-width: 1024px)"); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
-    () => matchMedia("(min-width: 1024px)").matches,
-    () => true,
-  );
+  const desktop = useIsDesktop();
 
   const content = (
     <>
@@ -480,7 +522,7 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
     </motion.div>
     </>
   );
-  return desktop ? content : createPortal(content, document.body);
+  return content;
 }
 
 function Month({ month, today, pickup, ret, withReturn, onPick }: { month: Date; today: Date; pickup: Date; ret: Date | null; withReturn: boolean; onPick: (d: Date) => void }) {
