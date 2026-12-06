@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowRight, CalendarDays, Car, ChevronDown, ChevronLeft, ChevronRight, Clock, MapPin, Minus, Plus, X } from "lucide-react";
 import { PLATFORM_BOOK_URL } from "@/lib/dumbo/content";
 import { cn } from "@/lib/utils";
+import { PlaceInput } from "./place-input";
 
 /* Motion identity (Premium): one easing, three durations, exits ~35% faster than entrances. */
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -103,11 +104,11 @@ export function HeroBooking() {
         className="relative grid grid-cols-1 rounded-[28px] bg-surface/95 p-2 shadow-[0_30px_80px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/10 backdrop-blur-xl md:grid-cols-2 lg:flex lg:items-stretch"
       >
         <Field icon={<MapPin />} label="From" htmlFor="hb-from" className="lg:flex-[1.15]">
-          <input id="hb-from" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="Address, airport, hotel…" autoComplete="street-address" className="hb-input" />
+          <PlaceInput id="hb-from" value={from} onChange={setFrom} placeholder="Address, airport, hotel…" />
         </Field>
 
         <Field icon={<MapPin />} label={isTransfer ? "To" : "Event or venue"} htmlFor="hb-to" divider className="lg:flex-[1.15]">
-          <input id="hb-to" value={to} onChange={(e) => setTo(e.target.value)} placeholder={isTransfer ? "Address, airport, hotel…" : "Venue, restaurant, event…"} className="hb-input" />
+          <PlaceInput id="hb-to" value={to} onChange={setTo} placeholder={isTransfer ? "Address, airport, hotel…" : "Venue, restaurant, event…"} />
         </Field>
 
         <AnimatePresence mode="popLayout" initial={false}>
