@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { MapPin } from "lucide-react";
+import { useKeepInView } from "@/hooks/use-keep-in-view";
 
 const KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 /** NYC metro bias so "JFK" or "Carbone" resolve locally first. */
@@ -82,6 +83,8 @@ export function PlaceInput({ id, value, onChange, placeholder }: { id: string; v
   };
 
   const show = open && items.length > 0 && value.trim().length >= 3;
+  const listRef = useRef<HTMLUListElement>(null);
+  useKeepInView(listRef, show);
 
   return (
     <>
@@ -103,7 +106,7 @@ export function PlaceInput({ id, value, onChange, placeholder }: { id: string; v
       <AnimatePresence>
         {show && (
           <motion.ul
-            id={listId} role="listbox"
+            ref={listRef} id={listId} role="listbox"
             initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] } }}
             exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
             className="hb-suggest"

@@ -6,6 +6,7 @@ import { ArrowRight, CalendarDays, Car, ChevronDown, ChevronLeft, ChevronRight, 
 import { PLATFORM_BOOK_URL } from "@/lib/dumbo/content";
 import { cn } from "@/lib/utils";
 import { PlaceInput } from "./place-input";
+import { useKeepInView } from "@/hooks/use-keep-in-view";
 
 /* Motion identity (Premium): one easing, three durations, exits ~35% faster than entrances. */
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -167,7 +168,7 @@ export function HeroBooking() {
           )}
         </motion.div>
 
-        <AnimatePresence initial={false}>
+        <AnimatePresence mode="popLayout" initial={false}>
           {isTransfer && !withReturn && (
             <Reveal key="add-return" className="lg:flex-[0.75]">
               <button type="button" onClick={openReturn} className="hb-field hb-divider group w-full text-left">
@@ -178,7 +179,7 @@ export function HeroBooking() {
           )}
         </AnimatePresence>
 
-        <div className="hb-field hb-divider lg:flex-[0.7]">
+        <motion.div layout={!reduce} transition={{ duration: T.standard, ease: EASE }} className="hb-field hb-divider lg:flex-[0.7]">
           <span className="min-w-0">
             <span className="hb-label" id="hb-pax-label">Passengers</span>
             <span className="mt-1 flex items-center gap-3" role="group" aria-labelledby="hb-pax-label">
@@ -187,11 +188,13 @@ export function HeroBooking() {
               <Stepper label="Add passenger" disabled={passengers >= MAX_PASSENGERS} onClick={() => { setPaxDir(1); setPassengers((p) => Math.min(MAX_PASSENGERS, p + 1)); }}><Plus /></Stepper>
             </span>
           </span>
-        </div>
+        </motion.div>
 
         {/* Primary action: the only gold element in the widget */}
         <motion.button
           type="submit"
+          layout={!reduce}
+          transition={{ duration: T.standard, ease: EASE }}
           whileTap={reduce ? undefined : { scale: 0.97 }}
           className="group mt-2 flex min-h-[64px] items-center justify-center gap-2 rounded-[22px] bg-accent px-8 text-[17px] font-semibold text-accent-foreground transition-colors hover:bg-accent-strong md:col-span-2 lg:mt-0 lg:ml-2 lg:min-h-0"
         >
@@ -284,9 +287,9 @@ function Reveal({ children, className }: { children: ReactNode; className?: stri
   return (
     <motion.div
       layout={!reduce}
-      initial={reduce ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0, transition: { duration: T.standard, ease: EASE, delay: 0.04 } }}
-      exit={{ opacity: 0, y: -4, transition: { duration: T.quick, ease: EASE_EXIT } }}
+      initial={reduce ? false : { opacity: 0, y: 6, filter: "blur(4px)" }}
+      animate={{ opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: T.standard, ease: EASE, delay: 0.06 } }}
+      exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, filter: "blur(4px)", transition: { duration: 0.2, ease: EASE_EXIT } }}
       className={cn("min-w-0", className)}
     >
       {children}
@@ -334,10 +337,13 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
   const today = startOfDay(new Date());
   const canPrev = month > new Date(today.getFullYear(), today.getMonth(), 1);
   const [navDir, setNavDir] = useState(1);
+  const popRef = useRef<HTMLDivElement>(null);
+  useKeepInView(popRef, panel);
   const timeFor = panel === "time-return" ? "return" : panel === "time-pickup" ? "pickup" : null;
 
   return (
     <motion.div
+      ref={popRef}
       role="dialog"
       aria-label="Choose pickup date and time"
       initial={reduce ? false : { opacity: 0, y: -8, scale: 0.98 }}
