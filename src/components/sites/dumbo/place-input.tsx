@@ -8,12 +8,17 @@ const KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 /** NYC metro bias so "JFK" or "Carbone" resolve locally first. */
 const BIAS = { center: { lat: 40.7128, lng: -74.006 }, radius: 50000 };
 
-type Suggestion = { id: string; main: string; secondary: string; full: string };
+type Suggestion = { id: string; main: string; secondary: string; full: string; vague: boolean };
+
+/** Areas, not pickup points: a driver can't be sent to "Greenwich, CT". */
+const AREA_TYPES = new Set(["locality", "sublocality", "sublocality_level_1", "neighborhood", "postal_code", "administrative_area_level_1",
+  "administrative_area_level_2", "administrative_area_level_3", "country", "colloquial_area", "political"]);
+const isArea = (types: string[] = []) => types.length > 0 && types.every((t) => AREA_TYPES.has(t) || t === "geocode");
 type PlacesLib = {
   AutocompleteSessionToken: new () => unknown;
   AutocompleteSuggestion: {
     fetchAutocompleteSuggestions: (req: Record<string, unknown>) => Promise<{
-      suggestions: { placePrediction: { placeId: string; text: { text: string }; mainText?: { text: string }; secondaryText?: { text: string } } | null }[];
+      suggestions: { placePrediction: { placeId: string; text: { text: string }; mainText?: { text: string }; secondaryText?: { text: string }; types?: string[] } | null }[];
     }>;
   };
 };
@@ -42,7 +47,9 @@ function loadPlaces(): Promise<PlacesLib> | null {
   return w.__dumboMaps;
 }
 
-export function PlaceInput({ id, value, onChange, placeholder }: { id: string; value: string; onChange: (v: string) => void; placeholder: string }) {
+export function PlaceInput({ id, value, onChange, placeholder, onVagueChange }: { id: string; value: string; onChange: (v: string) => void; placeholder: string; onVagueChange?: (vague: boolean) => void }) {
+  const [vague, setVague] = useState(false);
+  const markVague = (v: boolean) => { setVague(v); onVagueChange?.(v); };
   const listId = useId();
   const [items, setItems] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
@@ -65,7 +72,7 @@ export function PlaceInput({ id, value, onChange, placeholder }: { id: string; v
         });
         if (stale) return;
         setItems(suggestions.flatMap(({ placePrediction: p }) => p ? [{
-          id: p.placeId, full: p.text.text, main: p.mainText?.text ?? p.text.text, secondary: p.secondaryText?.text ?? "",
+          id: p.placeId, full: p.text.text, main: p.mainText?.text ?? p.text.text, secondary: p.secondaryText?.text ?? "", vague: isArea(p.types),
         }] : []).slice(0, 5));
         setActive(-1);
         setOpen(true);
@@ -78,6 +85,7 @@ export function PlaceInput({ id, value, onChange, placeholder }: { id: string; v
     typed.current = false;
     token.current = null; // a selection ends the billing session
     onChange(s.full);
+    markVague(s.vague);
     setOpen(false);
   };
 
@@ -89,7 +97,9 @@ export function PlaceInput({ id, value, onChange, placeholder }: { id: string; v
         id={id} value={value} placeholder={placeholder} autoComplete="off" className="hb-input"
         role="combobox" aria-expanded={show} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={show && active >= 0 ? `${listId}-${active}` : undefined}
-        onChange={(e) => { typed.current = true; onChange(e.target.value); }}
+        aria-invalid={vague || undefined}
+        aria-describedby={vague ? `${id}-vague` : undefined}
+        onChange={(e) => { typed.current = true; if (vague) markVague(false); onChange(e.target.value); }}
         onFocus={() => items.length && setOpen(true)}
         onBlur={() => window.setTimeout(() => setOpen(false), 120)}
         onKeyDown={(e) => {
@@ -100,6 +110,11 @@ export function PlaceInput({ id, value, onChange, placeholder }: { id: string; v
           else if (e.key === "Escape") setOpen(false);
         }}
       />
+      {vague && (
+        <span id={`${id}-vague`} role="status" className="mt-1 block text-[12px] leading-snug text-amber-300/90">
+          That&apos;s a whole city. Add a street, hotel or venue.
+        </span>
+      )}
       <AnimatePresence>
         {show && (
           <motion.ul

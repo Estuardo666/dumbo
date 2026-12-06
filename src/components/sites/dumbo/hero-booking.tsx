@@ -62,6 +62,7 @@ export function HeroBooking() {
   const [withReturn, setWithReturn] = useState(false);
   const [passengers, setPassengers] = useState(2);
   const [extraBags, setExtraBags] = useState(0);
+  const [vague, setVague] = useState({ from: false, to: false });
   const [panel, setPanel] = useState<Panel>(null);
   const [h24, setH24] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +98,8 @@ export function HeroBooking() {
     e.preventDefault();
     if (!from.trim()) return setError("Add a pickup address.");
     if (service === "transfer" && !to.trim()) return setError("Add a destination.");
+    if (vague.from) return setError("Pickup needs a specific address, not just a city.");
+    if (vague.to) return setError("Destination needs a specific address, not just a city.");
     setError(null);
     const q = new URLSearchParams({ service, from: from.trim(), date: ymd(pickup.date), time: hhmm(pickup.minutes), passengers: String(passengers) });
     // Each passenger includes 1 checked + 1 carry-on; extras are additional checked bags.
@@ -122,11 +125,11 @@ export function HeroBooking() {
         className="relative grid grid-cols-1 rounded-[28px] bg-surface/95 p-2 shadow-[0_30px_80px_-30px_rgb(0_0_0/0.8)] ring-1 ring-white/10 backdrop-blur-xl md:grid-cols-2 lg:flex lg:items-stretch"
       >
         <Field icon={<MapPin />} label="From" htmlFor="hb-from" className="lg:flex-[1.15]">
-          <PlaceInput id="hb-from" value={from} onChange={setFrom} placeholder="Address, airport, hotel…" />
+          <PlaceInput id="hb-from" value={from} onChange={setFrom} onVagueChange={(v) => setVague((x) => ({ ...x, from: v }))} placeholder="Address, airport, hotel…" />
         </Field>
 
         <Field icon={<MapPin />} label={isTransfer ? "To" : "Event or venue"} htmlFor="hb-to" divider className="lg:flex-[1.15]">
-          <PlaceInput id="hb-to" value={to} onChange={setTo} placeholder={isTransfer ? "Address, airport, hotel…" : "Venue, restaurant, event…"} />
+          <PlaceInput id="hb-to" value={to} onChange={setTo} onVagueChange={(v) => setVague((x) => ({ ...x, to: v }))} placeholder={isTransfer ? "Address, airport, hotel…" : "Venue, restaurant, event…"} />
         </Field>
 
         <AnimatePresence mode="popLayout" initial={false}>
