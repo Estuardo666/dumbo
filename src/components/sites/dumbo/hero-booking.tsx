@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowRight, CalendarDays, Car, ChevronDown, ChevronLeft, ChevronRight, Clock, MapPin, Minus, Plus, X } from "lucide-react";
+import { ArrowRight, Briefcase, CalendarDays, Luggage, Users, Car, ChevronDown, ChevronLeft, ChevronRight, Clock, MapPin, Minus, Plus, X } from "lucide-react";
 import { PLATFORM_BOOK_URL } from "@/lib/dumbo/content";
 import { cn } from "@/lib/utils";
 import { PlaceInput } from "./place-input";
@@ -15,11 +15,13 @@ const T = { quick: 0.16, standard: 0.28, slow: 0.4 };
 
 type Service = "transfer" | "hourly";
 type Slot = { date: Date; minutes: number };
-type Panel = null | "dates" | "time-pickup" | "time-return";
+type Panel = null | "dates" | "time-pickup" | "time-return" | "travelers";
 
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const DURATIONS = [2, 3, 4, 5, 6, 8, 10, 12];
 const MAX_PASSENGERS = 14;
+/** The platform accepts at most 20 checked bags per trip. */
+const MAX_CHECKED = 20;
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const sameDay = (a: Date | null, b: Date | null) => !!a && !!b && a.toDateString() === b.toDateString();
@@ -53,7 +55,7 @@ export function HeroBooking() {
   const [ret, setRet] = useState<Slot | null>(null);
   const [withReturn, setWithReturn] = useState(false);
   const [passengers, setPassengers] = useState(2);
-  const [paxDir, setPaxDir] = useState<1 | -1>(1);
+  const [extraBags, setExtraBags] = useState(0);
   const [panel, setPanel] = useState<Panel>(null);
   const [h24, setH24] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +87,9 @@ export function HeroBooking() {
     if (service === "transfer" && !to.trim()) return setError("Add a destination.");
     setError(null);
     const q = new URLSearchParams({ service, from: from.trim(), date: ymd(pickup.date), time: hhmm(pickup.minutes), passengers: String(passengers) });
+    // Each passenger includes 1 checked + 1 carry-on; extras are additional checked bags.
+    // Hourly service has no luggage allowance on the platform, so nothing is sent.
+    if (service === "transfer") { q.set("checked", String(Math.min(MAX_CHECKED, passengers + extraBags))); q.set("carryOn", String(passengers)); }
     q.set("to", to.trim());
     if (service === "hourly") q.set("hours", String(hours));
     if (service === "transfer" && withReturn && ret) { q.set("returnDate", ymd(ret.date)); q.set("returnTime", hhmm(ret.minutes)); }
@@ -179,15 +184,26 @@ export function HeroBooking() {
           )}
         </AnimatePresence>
 
-        <motion.div layout={!reduce} transition={{ duration: T.standard, ease: EASE }} className="hb-field hb-divider lg:flex-[0.7]">
-          <span className="min-w-0">
-            <span className="hb-label" id="hb-pax-label">Passengers</span>
-            <span className="mt-1 flex items-center gap-3" role="group" aria-labelledby="hb-pax-label">
-              <Stepper label="Remove passenger" disabled={passengers <= 1} onClick={() => { setPaxDir(-1); setPassengers((p) => Math.max(1, p - 1)); }}><Minus /></Stepper>
-              <Counter value={passengers} dir={paxDir} />
-              <Stepper label="Add passenger" disabled={passengers >= MAX_PASSENGERS} onClick={() => { setPaxDir(1); setPassengers((p) => Math.min(MAX_PASSENGERS, p + 1)); }}><Plus /></Stepper>
+        <motion.div layout={!reduce} transition={{ duration: T.standard, ease: EASE }} className="relative lg:flex-[0.95]">
+          <button
+            type="button"
+            onClick={() => setPanel(panel === "travelers" ? null : "travelers")}
+            aria-expanded={panel === "travelers"}
+            aria-haspopup="dialog"
+            className={cn("hb-field hb-divider w-full text-left", panel === "travelers" && "hb-field--open")}
+          >
+            <span className="hb-icon"><Users /></span>
+            <span className="min-w-0 flex-1">
+              <span className="hb-label">Travelers</span>
+              <span className="hb-value">{passengers} {passengers === 1 ? "person" : "people"}{isTransfer && `, ${passengers + extraBags} ${passengers + extraBags === 1 ? "bag" : "bags"}`}</span>
             </span>
-          </span>
+            <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200", panel === "travelers" && "rotate-180")} aria-hidden />
+          </button>
+          <AnimatePresence>
+            {panel === "travelers" && (
+              <TravelersPopover key="travelers" luggage={isTransfer} passengers={passengers} setPassengers={(n) => { setPassengers(n); setExtraBags((b) => Math.min(b, MAX_CHECKED - n)); }} extraBags={extraBags} setExtraBags={setExtraBags} />
+            )}
+          </AnimatePresence>
         </motion.div>
 
         {/* Primary action: the only gold element in the widget */}
@@ -203,7 +219,7 @@ export function HeroBooking() {
         </motion.button>
 
         <AnimatePresence>
-          {panel && (
+          {panel && panel !== "travelers" && (
             <DatePopover
               key="popover"
               panel={panel}
@@ -307,8 +323,11 @@ function Stepper({ label, disabled, onClick, children }: { label: string; disabl
 }
 
 /** Number rolls in the direction it changed. */
-function Counter({ value, dir }: { value: number; dir: 1 | -1 }) {
+function Counter({ value }: { value: number }) {
   const reduce = useReducedMotion();
+  const prev = useRef(value);
+  const dir = value >= prev.current ? 1 : -1;
+  useEffect(() => { prev.current = value; }, [value]);
   return (
     <span className="relative inline-grid h-6 w-6 place-items-center overflow-hidden text-[15px] font-semibold tabular-nums" aria-live="polite">
       <AnimatePresence initial={false} custom={dir} mode="popLayout">
@@ -323,6 +342,52 @@ function Counter({ value, dir }: { value: number; dir: 1 | -1 }) {
         </motion.span>
       </AnimatePresence>
     </span>
+  );
+}
+
+function CountRow({ title, hint, value, min, max, onChange, noun }: { title: string; hint: string; value: number; min: number; max: number; onChange: (n: number) => void; noun: string }) {
+  return (
+    <div className="flex items-center justify-between gap-6">
+      <span>
+        <span className="block text-[15px] font-semibold text-foreground">{title}</span>
+        <span className="block text-[12.5px] text-muted-foreground">{hint}</span>
+      </span>
+      <span className="flex items-center gap-3 rounded-full px-1.5 py-1 ring-1 ring-white/10">
+        <Stepper label={`Remove ${noun}`} disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))}><Minus /></Stepper>
+        <Counter value={value} />
+        <Stepper label={`Add ${noun}`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))}><Plus /></Stepper>
+      </span>
+    </div>
+  );
+}
+
+function TravelersPopover({ luggage, passengers, setPassengers, extraBags, setExtraBags }: { luggage: boolean; passengers: number; setPassengers: (n: number) => void; extraBags: number; setExtraBags: (n: number) => void }) {
+  const reduce = useReducedMotion();
+  const checked = passengers + extraBags;
+  return (
+    <motion.div
+      data-hb-popover
+      role="dialog"
+      aria-label={luggage ? "Travelers and luggage" : "Travelers"}
+      initial={reduce ? false : { opacity: 0, y: 8, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: T.standard, ease: EASE } }}
+      exit={{ opacity: 0, y: 6, scale: 0.985, transition: { duration: T.quick, ease: EASE_EXIT } }}
+      style={{ transformOrigin: "bottom right" }}
+      className="absolute right-0 bottom-[calc(100%+12px)] z-40 grid w-[min(360px,calc(100vw-40px))] gap-5 rounded-[24px] bg-surface p-5 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 max-lg:top-[calc(100%+8px)] max-lg:bottom-auto max-md:left-0 max-md:right-auto"
+    >
+      <CountRow title="Passengers" hint="Adults and children" noun="passenger" value={passengers} min={1} max={MAX_PASSENGERS} onChange={setPassengers} />
+      {luggage && (
+        <>
+          <CountRow title="Extra bags" hint="Checked bags beyond 1 per passenger" noun="extra bag" value={extraBags} min={0} max={MAX_CHECKED - passengers} onChange={setExtraBags} />
+          <p className="-mt-2 text-[12px] leading-relaxed text-muted-foreground">Extra bags may add a small fee and can require a larger vehicle. You&apos;ll see the price before booking.</p>
+          <div className="grid gap-2 rounded-[16px] bg-white/[0.04] p-4 ring-1 ring-white/[0.06]">
+            <span className="text-[12px] font-medium text-muted-foreground">Your group can bring</span>
+            <span className="flex items-center gap-2.5 text-[14px] text-foreground"><Luggage className="size-4 text-muted-foreground" aria-hidden /><Counter value={checked} /> checked bags</span>
+            <span className="flex items-center gap-2.5 text-[14px] text-foreground"><Briefcase className="size-4 text-muted-foreground" aria-hidden /><Counter value={passengers} /> carry-on bags</span>
+          </div>
+        </>
+      )}
+    </motion.div>
   );
 }
 
@@ -368,7 +433,8 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
       style={{ transformOrigin: "center" }}
       className="fixed top-1/2 left-1/2 z-[61] flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto overscroll-contain rounded-[28px] md:w-auto lg:absolute lg:top-auto lg:bottom-[calc(100%+12px)] lg:left-[15%] lg:z-40 lg:translate-x-0 lg:max-h-none lg:translate-y-0 lg:flex-row lg:items-end lg:overflow-visible lg:origin-bottom-left lg:rounded-none"
     >
-      <div className="rounded-[28px] bg-surface p-5 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 sm:p-6">
+      {/* Phones swap calendar and time picker so each fits the screen without scrolling. */}
+      <div className={cn("rounded-[28px] bg-surface p-4 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 sm:p-6", !desktop && timeFor && "hidden")}>
         <div className="relative flex gap-8">
           <button type="button" onClick={() => { setNavDir(-1); setMonth(addMonths(month, -1)); }} disabled={!canPrev} aria-label="Previous month" className="hb-nav left-0 disabled:invisible"><ChevronLeft /></button>
           <button type="button" onClick={() => { setNavDir(1); setMonth(addMonths(month, 1)); }} aria-label="Next month" className="hb-nav right-0"><ChevronRight /></button>
@@ -389,10 +455,10 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
         </div>
 
         <div className="mt-5 grid gap-3 border-t border-white/10 pt-4">
-          <SummaryRow dot="solid" label="Pickup date" value={fmtDay(pickup.date, true)} timeLabel="Pickup time"
+          <SummaryRow dot="solid" label="Pickup date" value={fmtDay(pickup.date, desktop)} timeLabel="Pickup time"
             time={fmtTime(pickup.minutes, h24)} open={panel === "time-pickup"} onTime={() => setPanel(panel === "time-pickup" ? "dates" : "time-pickup")} />
           {withReturn && (
-            <SummaryRow dot="ring" label="Return date" value={ret ? fmtDay(ret.date, true) : "Choose a return day"} timeLabel="Return time"
+            <SummaryRow dot="ring" label="Return date" value={ret ? fmtDay(ret.date, desktop) : "Choose a day"} timeLabel="Return time"
               time={ret ? fmtTime(ret.minutes, h24) : "--:--"} disabled={!ret} open={panel === "time-return"} onTime={() => setPanel(panel === "time-return" ? "dates" : "time-return")} />
           )}
         </div>
@@ -407,6 +473,7 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
             h24={h24}
             setH24={setH24}
             onSave={(m) => { onTime(timeFor, m); setPanel("dates"); }}
+            onBack={desktop ? undefined : () => setPanel("dates")}
           />
         )}
       </AnimatePresence>
@@ -464,7 +531,7 @@ function Month({ month, today, pickup, ret, withReturn, onPick }: { month: Date;
 function SummaryRow({ dot, label, value, timeLabel, time, open, disabled, onTime }: { dot: "solid" | "ring"; label: string; value: string; timeLabel: string; time: string; open: boolean; disabled?: boolean; onTime: () => void }) {
   return (
     <div className="flex items-end justify-between gap-6">
-      <div className="flex items-start gap-2.5">
+      <div className="flex min-w-0 items-start gap-2.5">
         <span className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", dot === "solid" ? "bg-foreground" : "ring-2 ring-foreground")} />
         <span>
           <span className="block text-[12px] text-muted-foreground">{label}</span>
@@ -474,7 +541,7 @@ function SummaryRow({ dot, label, value, timeLabel, time, open, disabled, onTime
       <div className="flex flex-col items-start gap-1">
         <span className="text-[12px] text-muted-foreground">{timeLabel}</span>
         <button type="button" disabled={disabled} onClick={onTime} aria-expanded={open}
-          className={cn("flex min-w-[150px] items-center justify-between gap-3 rounded-[12px] bg-white/[0.06] px-3.5 py-2 text-[14px] font-medium tabular-nums ring-1 transition-colors disabled:opacity-40", open ? "ring-white/60" : "ring-transparent hover:bg-white/10")}>
+          className={cn("flex min-w-[124px] items-center justify-between sm:min-w-[150px] gap-3 rounded-[12px] bg-white/[0.06] px-3.5 py-2 text-[14px] font-medium tabular-nums ring-1 transition-colors disabled:opacity-40", open ? "ring-white/60" : "ring-transparent hover:bg-white/10")}>
           {time}
           <ChevronDown className={cn("size-4 text-muted-foreground transition-transform duration-200", open && "rotate-180")} />
         </button>
@@ -485,7 +552,7 @@ function SummaryRow({ dot, label, value, timeLabel, time, open, disabled, onTime
 
 /* ---------------------------------------------------------------- time */
 
-function TimePanel({ title, initial, h24, setH24, onSave }: { title: string; initial: number; h24: boolean; setH24: (v: boolean) => void; onSave: (m: number) => void }) {
+function TimePanel({ title, initial, h24, setH24, onSave, onBack }: { title: string; initial: number; h24: boolean; setH24: (v: boolean) => void; onSave: (m: number) => void; onBack?: () => void }) {
   const reduce = useReducedMotion();
   const [hour24, setHour24] = useState(Math.floor(initial / 60));
   const [minute, setMinute] = useState(Math.round((initial % 60) / 5) * 5 % 60);
@@ -503,7 +570,10 @@ function TimePanel({ title, initial, h24, setH24, onSave }: { title: string; ini
       style={{ transformOrigin: "left bottom" }}
       className="w-full rounded-[28px] bg-surface p-5 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 lg:w-[280px]"
     >
-      <p className="text-[14px] font-semibold text-foreground">{title}</p>
+      <div className="flex items-center gap-2">
+        {onBack && <button type="button" onClick={onBack} aria-label="Back to calendar" className="-ml-1 grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"><ChevronLeft className="size-5" /></button>}
+        <p className="text-[14px] font-semibold text-foreground">{title}</p>
+      </div>
       <div className="mt-3 inline-flex gap-1 rounded-[10px] bg-white/[0.05] p-1 text-[13px]">
         {[["24h", true], ["12h", false]].map(([l, v]) => (
           <button key={String(l)} type="button" onClick={() => setH24(v as boolean)} aria-pressed={h24 === v}
