@@ -52,6 +52,12 @@ export function HeroBooking() {
   const [to, setTo] = useState("");
   const [hours, setHours] = useState(2);
   const [pickup, setPickup] = useState<Slot>(defaultSlot);
+  // The default depends on "now" and the visitor's clock: recompute after hydration so the server's
+  // value never sticks (the label below opts out of the one-time hydration text check).
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync with the client clock
+  useEffect(() => { setPickup(defaultSlot()); }, []);
+  /** Which end of the range the next calendar tap sets when a return trip is on. */
+  const [step, setStep] = useState<"pickup" | "return">("pickup");
   const [ret, setRet] = useState<Slot | null>(null);
   const [withReturn, setWithReturn] = useState(false);
   const [passengers, setPassengers] = useState(2);
@@ -72,14 +78,19 @@ export function HeroBooking() {
     return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
   }, [panel]);
 
-  const openReturn = () => { setWithReturn(true); setPanel("dates"); };
+  const openReturn = () => { setWithReturn(true); setStep("return"); setPanel("dates"); };
   const clearReturn = () => { setWithReturn(false); setRet(null); };
 
   function pickDay(day: Date) {
-    if (!withReturn) { setPickup((p) => ({ ...p, date: day })); return; }
-    // Range mode: first click sets pickup, second sets return (if not before pickup).
-    if (!ret && day >= pickup.date && !sameDay(day, pickup.date)) setRet({ date: day, minutes: pickup.minutes });
-    else { setPickup((p) => ({ ...p, date: day })); setRet(null); }
+    if (!withReturn || service !== "transfer") { setPickup((p) => ({ ...p, date: day })); return; }
+    // Range mode follows the highlighted step: pickup first, then return.
+    if (step === "pickup" || day < pickup.date) {
+      setPickup((p) => ({ ...p, date: day }));
+      if (ret && ret.date < day) setRet(null);
+      setStep("return");
+      return;
+    }
+    setRet((r) => ({ date: day, minutes: r?.minutes ?? pickup.minutes }));
   }
 
   function submit(e: React.FormEvent) {
@@ -137,16 +148,16 @@ export function HeroBooking() {
         <motion.div layout={!reduce} transition={{ duration: T.standard, ease: EASE }} className={cn("relative", withReturn && isTransfer ? "lg:flex-[1.5]" : "lg:flex-[1]")}>
           <button
             type="button"
-            onClick={() => setPanel(panel === "dates" ? null : "dates")}
+            onClick={() => { setStep("pickup"); setPanel(panel === "dates" ? null : "dates"); }}
             aria-expanded={panel === "dates"}
             aria-haspopup="dialog"
-            className={cn("hb-field hb-divider w-full text-left", panel === "dates" && "hb-field--open")}
+            className={cn("hb-field hb-divider w-full text-left", panel === "dates" && "hb-field--open", withReturn && isTransfer && "pr-12")}
           >
             <span className="hb-icon"><CalendarDays /></span>
-            <span className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
               <span className="min-w-0">
                 <span className="hb-label">Pickup date</span>
-                <span className="hb-value">{fmtDay(pickup.date)} · {fmtTime(pickup.minutes, h24)}</span>
+                <span className="hb-value" suppressHydrationWarning>{fmtDay(pickup.date)} · {fmtTime(pickup.minutes, h24)}</span>
               </span>
               <AnimatePresence initial={false}>
                 {withReturn && isTransfer && (
@@ -157,7 +168,7 @@ export function HeroBooking() {
                     exit={{ opacity: 0, x: -6, transition: { duration: T.quick, ease: EASE_EXIT } }}
                     className="flex min-w-0 items-center gap-3"
                   >
-                    <ArrowRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <ArrowRight className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden />
                     <span className="min-w-0">
                       <span className="hb-label">Return date</span>
                       <span className={cn("hb-value", !ret && "text-muted-foreground font-normal")}>{ret ? `${fmtDay(ret.date)} · ${fmtTime(ret.minutes, h24)}` : "Choose date"}</span>
@@ -226,6 +237,8 @@ export function HeroBooking() {
               panel={panel}
               setPanel={setPanel}
               withReturn={withReturn && isTransfer}
+              step={step}
+              setStep={setStep}
               pickup={pickup}
               ret={ret}
               onPickDay={pickDay}
@@ -439,8 +452,8 @@ function TravelersPopover({ onClose, luggage, passengers, setPassengers, extraBa
 
 /* ---------------------------------------------------------------- popover */
 
-function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTime, h24, setH24 }: {
-  panel: Exclude<Panel, null>; setPanel: (p: Panel) => void; withReturn: boolean; pickup: Slot; ret: Slot | null;
+function DatePopover({ panel, setPanel, withReturn, step, setStep, pickup, ret, onPickDay, onTime, h24, setH24 }: {
+  panel: Exclude<Panel, null>; setPanel: (p: Panel) => void; withReturn: boolean; step: "pickup" | "return"; setStep: (s: "pickup" | "return") => void; pickup: Slot; ret: Slot | null;
   onPickDay: (d: Date) => void; onTime: (which: "pickup" | "return", minutes: number) => void; h24: boolean; setH24: (v: boolean) => void;
 }) {
   const reduce = useReducedMotion();
@@ -497,10 +510,10 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
         </div>
 
         <div className="mt-5 grid gap-3 border-t border-white/10 pt-4">
-          <SummaryRow dot="solid" label="Pickup date" value={fmtDay(pickup.date, desktop)} timeLabel="Pickup time"
+          <SummaryRow dot="solid" active={withReturn && step === "pickup"} onSelect={withReturn ? () => setStep("pickup") : undefined} label="Pickup date" value={fmtDay(pickup.date, desktop)} timeLabel="Pickup time"
             time={fmtTime(pickup.minutes, h24)} open={panel === "time-pickup"} onTime={() => setPanel(panel === "time-pickup" ? "dates" : "time-pickup")} />
           {withReturn && (
-            <SummaryRow dot="ring" label="Return date" value={ret ? fmtDay(ret.date, desktop) : "Choose a day"} timeLabel="Return time"
+            <SummaryRow dot="ring" active={step === "return"} onSelect={() => setStep("return")} label="Return date" value={ret ? fmtDay(ret.date, desktop) : "Tap a day"} timeLabel="Return time"
               time={ret ? fmtTime(ret.minutes, h24) : "--:--"} disabled={!ret} open={panel === "time-return"} onTime={() => setPanel(panel === "time-return" ? "dates" : "time-return")} />
           )}
         </div>
@@ -570,20 +583,24 @@ function Month({ month, today, pickup, ret, withReturn, onPick }: { month: Date;
   );
 }
 
-function SummaryRow({ dot, label, value, timeLabel, time, open, disabled, onTime }: { dot: "solid" | "ring"; label: string; value: string; timeLabel: string; time: string; open: boolean; disabled?: boolean; onTime: () => void }) {
+function SummaryRow({ dot, label, value, timeLabel, time, open, disabled, onTime, active, onSelect }: { dot: "solid" | "ring"; label: string; value: string; timeLabel: string; time: string; open: boolean; disabled?: boolean; onTime: () => void; active?: boolean; onSelect?: () => void }) {
+  const Info = onSelect ? "button" : "div";
   return (
-    <div className="flex items-end justify-between gap-6">
-      <div className="flex min-w-0 items-start gap-2.5">
+    <div className="flex items-end justify-between gap-4">
+      <Info
+        {...(onSelect ? { type: "button" as const, onClick: onSelect, "aria-pressed": active } : {})}
+        className={cn("-m-2 flex min-w-0 items-start gap-2.5 rounded-[12px] p-2 text-left transition-colors", onSelect && "hover:bg-white/[0.05]", active && "bg-white/[0.07] ring-1 ring-accent/60")}
+      >
         <span className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", dot === "solid" ? "bg-foreground" : "ring-2 ring-foreground")} />
-        <span>
-          <span className="block text-[12px] text-muted-foreground">{label}</span>
-          <span className="block text-[15px] font-semibold text-foreground">{value}</span>
+        <span className="min-w-0">
+          <span className={cn("block text-[12px]", active ? "text-accent" : "text-muted-foreground")}>{active ? `Select ${label.toLowerCase()}` : label}</span>
+          <span className="block truncate text-[15px] font-semibold text-foreground">{value}</span>
         </span>
-      </div>
-      <div className="flex flex-col items-start gap-1">
+      </Info>
+      <div className="flex shrink-0 flex-col items-start gap-1">
         <span className="text-[12px] text-muted-foreground">{timeLabel}</span>
         <button type="button" disabled={disabled} onClick={onTime} aria-expanded={open}
-          className={cn("flex min-w-[124px] items-center justify-between sm:min-w-[150px] gap-3 rounded-[12px] bg-white/[0.06] px-3.5 py-2 text-[14px] font-medium tabular-nums ring-1 transition-colors disabled:opacity-40", open ? "ring-white/60" : "ring-transparent hover:bg-white/10")}>
+          className={cn("flex min-w-[124px] items-center justify-between gap-3 rounded-[12px] bg-white/[0.06] px-3.5 py-2 text-[14px] font-medium tabular-nums ring-1 transition-colors disabled:opacity-40 sm:min-w-[150px]", open ? "ring-white/60" : "ring-transparent hover:bg-white/10")}>
           {time}
           <ChevronDown className={cn("size-4 text-muted-foreground transition-transform duration-200", open && "rotate-180")} />
         </button>
