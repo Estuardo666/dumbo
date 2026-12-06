@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowRight, CalendarDays, Car, ChevronDown, ChevronLeft, ChevronRight, Clock, MapPin, Minus, Plus, X } from "lucide-react";
 import { PLATFORM_BOOK_URL } from "@/lib/dumbo/content";
 import { cn } from "@/lib/utils";
 import { PlaceInput } from "./place-input";
-import { useKeepInView } from "@/hooks/use-keep-in-view";
 
 /* Motion identity (Premium): one easing, three durations, exits ~35% faster than entrances. */
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -62,7 +62,7 @@ export function HeroBooking() {
   // Close the popover on outside click or Escape.
   useEffect(() => {
     if (!panel) return;
-    const onDown = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) setPanel(null); };
+    const onDown = (e: PointerEvent) => { const t = e.target as Element; if (!rootRef.current?.contains(t) && !t.closest?.("[data-hb-popover]")) setPanel(null); };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPanel(null); };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -337,20 +337,36 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
   const today = startOfDay(new Date());
   const canPrev = month > new Date(today.getFullYear(), today.getMonth(), 1);
   const [navDir, setNavDir] = useState(1);
-  const popRef = useRef<HTMLDivElement>(null);
-  useKeepInView(popRef, panel);
   const timeFor = panel === "time-return" ? "return" : panel === "time-pickup" ? "pickup" : null;
 
-  return (
+  const desktop = useSyncExternalStore(
+    (cb) => { const m = matchMedia("(min-width: 1024px)"); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); },
+    () => matchMedia("(min-width: 1024px)").matches,
+    () => true,
+  );
+
+  const content = (
+    <>
+    {/* Mobile/tablet: centered modal over a dimmed backdrop; desktop: anchored above the bar */}
     <motion.div
-      ref={popRef}
+      aria-hidden
+      data-hb-popover
+      onClick={() => setPanel(null)}
+      initial={reduce ? false : { opacity: 0 }}
+      animate={{ opacity: 1, transition: { duration: T.standard, ease: EASE } }}
+      exit={{ opacity: 0, transition: { duration: T.quick, ease: EASE_EXIT } }}
+      className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm lg:hidden"
+    />
+    <motion.div
+      data-hb-popover
       role="dialog"
+      aria-modal="true"
       aria-label="Choose pickup date and time"
-      initial={reduce ? false : { opacity: 0, y: -8, scale: 0.98 }}
+      initial={reduce ? false : { opacity: 0, y: 8, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: T.standard, ease: EASE } }}
-      exit={{ opacity: 0, y: -6, scale: 0.985, transition: { duration: T.quick, ease: EASE_EXIT } }}
-      style={{ transformOrigin: "top center" }}
-      className="absolute top-[calc(100%+12px)] left-1/2 z-40 flex w-[min(100%,calc(100vw-32px))] -translate-x-1/2 flex-col gap-3 md:w-auto lg:left-[38%] lg:flex-row lg:items-start"
+      exit={{ opacity: 0, y: 6, scale: 0.985, transition: { duration: T.quick, ease: EASE_EXIT } }}
+      style={{ transformOrigin: "center" }}
+      className="fixed top-1/2 left-1/2 z-[61] flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto overscroll-contain rounded-[28px] md:w-auto lg:absolute lg:top-auto lg:bottom-[calc(100%+12px)] lg:left-[38%] lg:z-40 lg:max-h-none lg:translate-y-0 lg:flex-row lg:items-end lg:overflow-visible lg:rounded-none"
     >
       <div className="rounded-[28px] bg-surface p-5 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 sm:p-6">
         <div className="relative flex gap-8">
@@ -395,7 +411,9 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
         )}
       </AnimatePresence>
     </motion.div>
+    </>
   );
+  return desktop ? content : createPortal(content, document.body);
 }
 
 function Month({ month, today, pickup, ret, withReturn, onPick }: { month: Date; today: Date; pickup: Date; ret: Date | null; withReturn: boolean; onPick: (d: Date) => void }) {
