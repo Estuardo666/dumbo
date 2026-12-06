@@ -2,6 +2,8 @@ const img = (name: string) => `/sites/dumbo/img/${name}`;
 
 /** Booking routes are out of scope for now; CTAs point here until the booking flow is built. */
 export const BOOKING_HREF = "/booking";
+/** Booking platform (Plataforma Dumbo) /book page; the hero widget sends its fields here as query params. */
+export const PLATFORM_BOOK_URL = process.env.NEXT_PUBLIC_PLATFORM_BOOK_URL ?? "http://127.0.0.1:3001/book";
 
 export const contact = {
   phone: "+1 (347) 844-4949",

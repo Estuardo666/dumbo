@@ -3,7 +3,8 @@ import { BadgeCheck } from "lucide-react";
 import { BOOKING_HREF, images } from "@/lib/dumbo/content";
 import { Eyebrow, Kicker, PillButton } from "@/components/sites/dumbo/primitives";
 import { Reveal } from "@/components/sites/dumbo/motion";
-import { BookingPlaceholder, PromoCard } from "@/components/sites/dumbo/sections";
+import { PromoCard } from "@/components/sites/dumbo/sections";
+import { HeroBooking } from "@/components/sites/dumbo/hero-booking";
 import { CityRotator, FleetCarousel, ServicesCarousel } from "@/components/sites/dumbo/home-client";
 
 export default function HomePage() {
@@ -28,8 +29,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section id="booking" className="container-site relative z-10 -mt-[120px]">
-        <BookingPlaceholder compact />
+      <section id="booking" className="container-site relative z-30 -mt-[200px]">
+        <HeroBooking />
       </section>
 
       {/* About */}
