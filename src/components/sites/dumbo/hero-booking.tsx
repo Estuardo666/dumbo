@@ -366,7 +366,7 @@ function DatePopover({ panel, setPanel, withReturn, pickup, ret, onPickDay, onTi
       animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: T.standard, ease: EASE } }}
       exit={{ opacity: 0, y: 6, scale: 0.985, transition: { duration: T.quick, ease: EASE_EXIT } }}
       style={{ transformOrigin: "center" }}
-      className="fixed top-1/2 left-1/2 z-[61] flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto overscroll-contain rounded-[28px] md:w-auto lg:absolute lg:top-auto lg:bottom-[calc(100%+12px)] lg:left-[38%] lg:z-40 lg:max-h-none lg:translate-y-0 lg:flex-row lg:items-end lg:overflow-visible lg:rounded-none"
+      className="fixed top-1/2 left-1/2 z-[61] flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto overscroll-contain rounded-[28px] md:w-auto lg:absolute lg:top-auto lg:bottom-[calc(100%+12px)] lg:left-[15%] lg:z-40 lg:translate-x-0 lg:max-h-none lg:translate-y-0 lg:flex-row lg:items-end lg:overflow-visible lg:origin-bottom-left lg:rounded-none"
     >
       <div className="rounded-[28px] bg-surface p-5 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 sm:p-6">
         <div className="relative flex gap-8">
@@ -497,9 +497,10 @@ function TimePanel({ title, initial, h24, setH24, onSave }: { title: string; ini
 
   return (
     <motion.div
-      initial={reduce ? false : { opacity: 0, x: -12 }}
-      animate={{ opacity: 1, x: 0, transition: { duration: T.standard, ease: EASE } }}
-      exit={{ opacity: 0, x: -8, transition: { duration: T.quick, ease: EASE_EXIT } }}
+      initial={reduce ? false : { opacity: 0, x: -16, scale: 0.98, filter: "blur(4px)" }}
+      animate={{ opacity: 1, x: 0, scale: 1, filter: "blur(0px)", transition: { duration: T.slow, ease: EASE } }}
+      exit={{ opacity: 0, x: -10, scale: 0.98, filter: "blur(4px)", transition: { duration: T.quick, ease: EASE_EXIT } }}
+      style={{ transformOrigin: "left bottom" }}
       className="w-full rounded-[28px] bg-surface p-5 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 lg:w-[280px]"
     >
       <p className="text-[14px] font-semibold text-foreground">{title}</p>
@@ -535,15 +536,21 @@ function TimePanel({ title, initial, h24, setH24, onSave }: { title: string; ini
 /** Scrollable column; the selected value is kept centered. */
 function Wheel({ label, items, value, onChange, format }: { label: string; items: number[]; value: number; onChange: (n: number) => void; format: (n: number) => string }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const mounted = useRef(false);
   useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-v="${value}"]`);
-    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    // Scroll only the wheel itself (scrollIntoView would also scroll the page); jump on mount, glide after.
+    const list = listRef.current;
+    const el = list?.querySelector<HTMLElement>(`[data-v="${value}"]`);
+    if (!list || !el) return;
+    const top = el.offsetTop - list.clientHeight / 2 + el.offsetHeight / 2;
+    list.scrollTo({ top, behavior: mounted.current ? "smooth" : "auto" });
+    mounted.current = true;
   }, [value]);
   const step = (d: number) => onChange(items[(items.indexOf(value) + d + items.length) % items.length]);
   return (
     <div className="flex flex-1 flex-col items-center" role="listbox" aria-label={label}>
       <button type="button" onClick={() => step(-1)} aria-label={`Previous ${label.toLowerCase()}`} className="hb-wheel-arrow"><ChevronDown className="rotate-180" /></button>
-      <div ref={listRef} className="hb-wheel h-[180px] w-full overflow-y-auto py-[70px]">
+      <div ref={listRef} className="hb-wheel relative h-[180px] w-full overflow-y-auto py-[70px]">
         {items.map((n) => (
           <button key={n} type="button" role="option" aria-selected={n === value} data-v={n} onClick={() => onChange(n)}
             className={cn("block w-full rounded-[8px] py-2 text-center text-[15px] tabular-nums transition-colors", n === value ? "bg-foreground font-semibold text-background" : "text-muted-foreground hover:text-foreground")}>
