@@ -20,8 +20,10 @@ type Panel = null | "dates" | "time-pickup" | "time-return" | "travelers";
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const DURATIONS = [2, 3, 4, 5, 6, 8, 10, 12];
 const MAX_PASSENGERS = 14;
-/** The platform accepts at most 20 checked bags per trip. */
-const MAX_CHECKED = 20;
+/** Largest vehicle (Sprinter) holds 10 checked bags; more can't be booked online. */
+const MAX_CHECKED = 10;
+/** 1 checked bag per passenger plus extras, capped at what the fleet carries. */
+const checkedBags = (passengers: number, extra: number) => Math.min(MAX_CHECKED, passengers + extra);
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const sameDay = (a: Date | null, b: Date | null) => !!a && !!b && a.toDateString() === b.toDateString();
@@ -104,7 +106,7 @@ export function HeroBooking() {
     const q = new URLSearchParams({ service, from: from.trim(), date: ymd(pickup.date), time: hhmm(pickup.minutes), passengers: String(passengers) });
     // Each passenger includes 1 checked + 1 carry-on; extras are additional checked bags.
     // Hourly service has no luggage allowance on the platform, so nothing is sent.
-    if (service === "transfer") { q.set("checked", String(Math.min(MAX_CHECKED, passengers + extraBags))); q.set("carryOn", String(passengers)); }
+    if (service === "transfer") { q.set("checked", String(checkedBags(passengers, extraBags))); q.set("carryOn", String(passengers)); }
     q.set("to", to.trim());
     if (service === "hourly") q.set("hours", String(hours));
     if (service === "transfer" && withReturn && ret) { q.set("returnDate", ymd(ret.date)); q.set("returnTime", hhmm(ret.minutes)); }
@@ -210,13 +212,13 @@ export function HeroBooking() {
             <span className="hb-icon"><Users /></span>
             <span className="min-w-0 flex-1">
               <span className="hb-label">Travelers</span>
-              <span className="hb-value">{passengers} {passengers === 1 ? "person" : "people"}{isTransfer && `, ${passengers + extraBags} ${passengers + extraBags === 1 ? "bag" : "bags"}`}</span>
+              <span className="hb-value">{passengers} {passengers === 1 ? "person" : "people"}{isTransfer && `, ${checkedBags(passengers, extraBags)} ${checkedBags(passengers, extraBags) === 1 ? "bag" : "bags"}`}</span>
             </span>
             <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-200", panel === "travelers" && "rotate-180")} aria-hidden />
           </button>
           <Layer inline={desktop}>
             {panel === "travelers" && (
-              <TravelersPopover key="travelers" onClose={() => setPanel(null)} luggage={isTransfer} passengers={passengers} setPassengers={(n) => { setPassengers(n); setExtraBags((b) => Math.min(b, MAX_CHECKED - n)); }} extraBags={extraBags} setExtraBags={setExtraBags} />
+              <TravelersPopover key="travelers" onClose={() => setPanel(null)} luggage={isTransfer} passengers={passengers} setPassengers={(n) => { setPassengers(n); setExtraBags((b) => Math.max(0, Math.min(b, MAX_CHECKED - n))); }} extraBags={extraBags} setExtraBags={setExtraBags} />
             )}
           </Layer>
         </motion.div>
@@ -399,7 +401,7 @@ function CountRow({ title, hint, value, min, max, onChange, noun }: { title: str
 
 function TravelersPopover({ onClose, luggage, passengers, setPassengers, extraBags, setExtraBags }: { onClose: () => void; luggage: boolean; passengers: number; setPassengers: (n: number) => void; extraBags: number; setExtraBags: (n: number) => void }) {
   const reduce = useReducedMotion();
-  const checked = passengers + extraBags;
+  const checked = checkedBags(passengers, extraBags);
   const desktop = useIsDesktop();
   const dialog = (
     <motion.div
@@ -421,7 +423,8 @@ function TravelersPopover({ onClose, luggage, passengers, setPassengers, extraBa
       <CountRow title="Passengers" hint="Adults and children" noun="passenger" value={passengers} min={1} max={MAX_PASSENGERS} onChange={setPassengers} />
       {luggage && (
         <>
-          <CountRow title="Extra bags" hint="Checked bags beyond 1 per passenger" noun="extra bag" value={extraBags} min={0} max={MAX_CHECKED - passengers} onChange={setExtraBags} />
+          <CountRow title="Extra bags" hint="Checked bags beyond 1 per passenger" noun="extra bag" value={extraBags} min={0} max={Math.max(0, MAX_CHECKED - passengers)} onChange={setExtraBags} />
+          {checked >= MAX_CHECKED && <p className="-mt-3 text-[12px] leading-relaxed text-amber-300/90">{MAX_CHECKED} checked bags is the most we carry online. For more, call us.</p>}
           <p className="-mt-2 text-[12px] leading-relaxed text-muted-foreground">Extra bags may add a small fee and can require a larger vehicle. You&apos;ll see the price before booking.</p>
           <div className="grid gap-2 rounded-[16px] bg-white/[0.04] p-4 ring-1 ring-white/[0.06]">
             <span className="text-[12px] font-medium text-muted-foreground">Your group can bring</span>
